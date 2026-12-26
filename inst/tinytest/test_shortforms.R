@@ -43,3 +43,69 @@ fp = FiltorMaybe$new(filtor = FiltorNull$new())
 fp$param_set$values$p = 0.7
 expect_equal(ftr("maybe", p = 0.7, filtor = ftr("null")), fp)
 expect_equal(ftrs(c("null", "proxy")), list(FiltorNull$new(), FiltorProxy$new()))
+
+local({
+  ns = asNamespace("miesmuschel")
+  mlr_optimizers = utils::getFromNamespace("mlr_optimizers", ns = "bbotk")
+  mlr_terminators = utils::getFromNamespace("mlr_terminators", ns = "bbotk")
+  mlr_tuners = utils::getFromNamespace("mlr_tuners", ns = "mlr3tuning")
+
+  orig_bbotk_hooks = getHook(packageEvent("bbotk", "onLoad"))
+  orig_tuning_hooks = getHook(packageEvent("mlr3tuning", "onLoad"))
+  on.exit({
+    setHook(packageEvent("bbotk", "onLoad"), orig_bbotk_hooks, action = "replace")
+    setHook(packageEvent("mlr3tuning", "onLoad"), orig_tuning_hooks, action = "replace")
+    ns$reg_bbotk()
+    if ("mlr3tuning" %in% loadedNamespaces()) {
+      ns$reg_mlr3tuning()
+    }
+  }, add = TRUE)
+
+  terminator_keys = c("gens", "genstag", "genperfreached", "budget")
+  expect_true(mlr_optimizers$has("mies"))
+  expect_true(all(mlr_terminators$has(terminator_keys)))
+  expect_true(mlr_tuners$has("mies"))
+
+  ns$.onUnload(NULL)
+
+  expect_false(mlr_optimizers$has("mies"))
+  expect_false(any(mlr_terminators$has(terminator_keys)))
+  expect_false(mlr_tuners$has("mies"))
+
+  # Unloading when entries are already absent does not error.
+  expect_silent(ns$.onUnload(NULL))
+
+  # Partial pre-removal still cleans up remaining entries without error.
+  ns$reg_bbotk()
+  mlr_optimizers$remove("mies")
+  expect_silent(ns$.onUnload(NULL))
+  expect_false(any(mlr_terminators$has(terminator_keys)))
+})
+
+local({
+  ns = asNamespace("miesmuschel")
+  installed_path = find.package("miesmuschel", lib.loc = .libPaths(), quiet = TRUE)
+  if (is.null(ns$.__DEVTOOLS__) &&
+      length(installed_path) > 0L &&
+      file.exists(file.path(installed_path[1L], "Meta", "package.rds")) &&
+      identical(
+        normalizePath(installed_path[1L], mustWork = FALSE),
+        normalizePath(getNamespaceInfo(ns, "path"), mustWork = FALSE)
+      )) {
+    rscript = file.path(R.home("bin"), "Rscript")
+    tf = tempfile(fileext = ".R")
+    on.exit(unlink(tf), add = TRUE)
+    writeLines(c(
+      sprintf(".libPaths(%s)", paste(deparse(.libPaths()), collapse = "")),
+      "loadNamespace('bbotk')",
+      "loadNamespace('miesmuschel')",
+      "stopifnot(!('mlr3tuning' %in% loadedNamespaces()))",
+      "stopifnot(bbotk::mlr_optimizers$has('mies'))",
+      "unloadNamespace('miesmuschel')",
+      "stopifnot(!('mlr3tuning' %in% loadedNamespaces()))",
+      "stopifnot(!bbotk::mlr_optimizers$has('mies'))",
+      "stopifnot(!any(bbotk::mlr_terminators$has(c('gens', 'genstag', 'genperfreached', 'budget'))))"
+    ), tf)
+    expect_equal(system2(rscript, shQuote(tf)), 0L)
+  }
+})
