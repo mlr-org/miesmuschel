@@ -159,12 +159,31 @@ reg_mlr3tuning = function(...) {  # nocov start
 }  # nocov end
 
 .onUnload = function(libpath) {  # nocov start
-  for (pkg in c("bbotk", "mlr3tuning")) {
+  dict_keys = list(
+    bbotk = list(
+      mlr_optimizers = "mies",
+      mlr_terminators = c("gens", "genstag", "genperfreached", "budget")
+    ),
+    mlr3tuning = list(
+      mlr_tuners = "mies"
+    )
+  )
+  for (pkg in names(dict_keys)) {
     load_event = packageEvent(pkg, "onLoad")
     setHook(load_event,
       keep(getHook(load_event), function(x) environmentName(topenv(environment(x))) != "miesmuschel"),
       action = "replace"
     )
+    if (pkg %in% loadedNamespaces()) {
+      for (dict_name in names(dict_keys[[pkg]])) {
+        dict = utils::getFromNamespace(dict_name, ns = pkg)
+        keys = dict_keys[[pkg]][[dict_name]]
+        present = keys[dict$has(keys)]
+        if (length(present)) {
+          dict$remove(present)
+        }
+      }
+    }
   }
 }  # nocov end
 
